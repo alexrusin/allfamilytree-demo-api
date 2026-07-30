@@ -213,3 +213,53 @@ x-account-id: {{accountA}}
 ### 3f. B deletes its own -> 204. Still there for its owner until they say so.
 DELETE {{baseUrl}}/people/{{created3Id}}
 x-account-id: {{accountB}}
+
+### ---------------------------------------------------------------------------
+### BEAT 4 — the assertion, by hand and then automated
+###
+###   npm run seed && npm test    -> 9 passed
+### ---------------------------------------------------------------------------
+
+### 4a. The core assertion, step one: the row is really there for its owner.
+### "Returns null for the wrong tenant" proves nothing on its own — a broken
+### context returns null for everyone. Both halves or it is not a test.
+# @name peopleA4
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+@personId4 = {{peopleA4.response.body.$[0].id}}
+
+### 4b. Step two: same id, wrong tenant -> 404.
+### tests/isolation.test.ts asserts exactly this pair against findUnique.
+GET {{baseUrl}}/people/{{personId4}}
+x-account-id: {{accountB}}
+
+### 4c. Now break it, to show the suite is a real guard and not a tautology:
+###
+###   docker exec -it aft-postgres \
+###     psql -U aft_app -d allfamilytree -c \
+###     'ALTER TABLE "Person" NO FORCE ROW LEVEL SECURITY;'
+
+### 4d. Send this BEFORE running the suite -> 200 Astrid, to the wrong tenant.
+### The leak is back. This is the regression CI would catch.
+###
+### Order matters: with RLS off, the suite's cross-tenant delete test really
+### deletes, so running it first takes Astrid out and this call 404s for the
+### boring reason — the row is gone, not because isolation held.
+GET {{baseUrl}}/people/{{personId4}}/unsafe
+x-account-id: {{accountB}}
+
+### 4e. Now run the suite against the broken database:
+###
+###   npm test        -> 8 of the 9 fail
+###
+### Then put it back and reseed (see 4d for why the reseed is not optional):
+###
+###   docker exec -it aft-postgres \
+###     psql -U aft_app -d allfamilytree -c \
+###     'ALTER TABLE "Person" FORCE ROW LEVEL SECURITY;'
+###   npm run seed && npm test    -> 9 passed
+
+### 4f. Confirm you are back. Re-run 4a first — the reseed minted new ids.
+GET {{baseUrl}}/people/{{personId4}}/unsafe
+x-account-id: {{accountB}}
