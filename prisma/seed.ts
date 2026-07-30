@@ -6,62 +6,63 @@ import { prisma } from "../src/db.js";
 const ACCOUNT_A = "11111111-1111-1111-1111-111111111111";
 const ACCOUNT_B = "22222222-2222-2222-2222-222222222222";
 
+type People = { firstName: string; lastName: string; birthYear: number }[];
+
+// Once RLS is forced, writes need a tenant context or WITH CHECK rejects them.
+// So the seed sets app.account_id per tenant, in the same transaction as the
+// inserts. This is the same set_config trick beat 2 applies to every request —
+// and a preview of why jobs and scripts need the context too, not just the API.
+async function seedAccount(accountId: string, email: string, people: People) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.account_id', ${accountId}, true)`;
+    await tx.account.create({
+      data: { id: accountId, email, people: { create: people } },
+    });
+  });
+}
+
 async function main() {
+  // Account and Relationship have no policy; only Person is under RLS.
   await prisma.relationship.deleteMany();
-  await prisma.person.deleteMany();
+  for (const accountId of [ACCOUNT_A, ACCOUNT_B]) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.account_id', ${accountId}, true)`;
+      await tx.person.deleteMany({ where: { accountId } });
+    });
+  }
   await prisma.account.deleteMany();
 
-  await prisma.account.create({
-    data: {
-      id: ACCOUNT_A,
-      email: "alice@lindqvist.example",
-      people: {
-        create: [
-          { firstName: "Astrid", lastName: "Lindqvist", birthYear: 1948 },
-          { firstName: "Bo", lastName: "Lindqvist", birthYear: 1951 },
-          { firstName: "Elsa", lastName: "Lindqvist", birthYear: 1979 },
-          { firstName: "Nils", lastName: "Lindqvist", birthYear: 2006 },
-        ],
-      },
-    },
-  });
+  await seedAccount(ACCOUNT_A, "alice@lindqvist.example", [
+    { firstName: "Astrid", lastName: "Lindqvist", birthYear: 1948 },
+    { firstName: "Bo", lastName: "Lindqvist", birthYear: 1951 },
+    { firstName: "Elsa", lastName: "Lindqvist", birthYear: 1979 },
+    { firstName: "Nils", lastName: "Lindqvist", birthYear: 2006 },
+  ]);
 
-  await prisma.account.create({
-    data: {
-      id: ACCOUNT_B,
-      email: "ben@okonkwo.example",
-      people: {
-        create: [
-          { firstName: "Chidi", lastName: "Okonkwo", birthYear: 1955 },
-          { firstName: "Ngozi", lastName: "Okonkwo", birthYear: 1958 },
-          { firstName: "Amara", lastName: "Okonkwo", birthYear: 1984 },
-        ],
-      },
-    },
-  });
+  await seedAccount(ACCOUNT_B, "ben@okonkwo.example", [
+    { firstName: "Chidi", lastName: "Okonkwo", birthYear: 1955 },
+    { firstName: "Ngozi", lastName: "Okonkwo", birthYear: 1958 },
+    { firstName: "Amara", lastName: "Okonkwo", birthYear: 1984 },
+  ]);
 
   // A couple of relationships, so the third model isn't dead weight.
-  const [astrid, bo, elsa] = await prisma.person.findMany({
-    where: { accountId: ACCOUNT_A },
-    orderBy: { firstName: "asc" },
-  });
-  await prisma.relationship.createMany({
-    data: [
-      { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: bo!.id, type: "SPOUSE" },
-      { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: elsa!.id, type: "PARENT" },
-    ],
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.account_id', ${ACCOUNT_A}, true)`;
+    const [astrid, bo, elsa] = await tx.person.findMany({
+      where: { accountId: ACCOUNT_A },
+      orderBy: { firstName: "asc" },
+    });
+    await tx.relationship.createMany({
+      data: [
+        { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: bo!.id, type: "SPOUSE" },
+        { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: elsa!.id, type: "PARENT" },
+      ],
+    });
   });
 
-  const counts = await prisma.person.groupBy({
-    by: ["accountId"],
-    _count: { _all: true },
-  });
   console.log("Seeded:");
-  for (const c of counts) {
-    console.log(`  account ${c.accountId} -> ${c._count._all} people`);
-  }
-  console.log(`\nAccount A: ${ACCOUNT_A} (Lindqvist)`);
-  console.log(`Account B: ${ACCOUNT_B} (Okonkwo)`);
+  console.log(`  Account A: ${ACCOUNT_A} (Lindqvist) -> 4 people`);
+  console.log(`  Account B: ${ACCOUNT_B} (Okonkwo)   -> 3 people`);
 }
 
 await main();
