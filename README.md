@@ -19,6 +19,24 @@ npm run dev               # http://localhost:3000
 `cp .env.example .env` first if you don't have a `.env`. Tear down with `docker compose down`
 (add `-v` to drop the volume and start clean).
 
+### Switching branches
+
+Going **forwards** just needs the new migrations:
+
+```bash
+git checkout beat-1-enable-rls && npm run migrate && npm run generate
+```
+
+Going **backwards** does not, and the failure is confusing: the RLS objects stay in the
+database, so `main`'s handlers — which never set `app.account_id` — return `[]` for
+everything. Reset to the branch's own migration state:
+
+```bash
+git checkout main
+docker compose down -v && docker compose up -d    # cleanest
+npm run migrate && npm run seed
+```
+
 ## Try it
 
 ```bash
