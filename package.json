@@ -14,7 +14,8 @@
     "generate": "prisma generate",
     "seed": "tsx prisma/seed.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "hammer": "tsx scripts/hammer.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",
