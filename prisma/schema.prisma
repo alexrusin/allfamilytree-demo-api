@@ -1,0 +1,51 @@
+// Prisma 7: the `prisma-client` generator (not `prisma-client-js`),
+// with an explicit output path inside src/. That directory is gitignored.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Account {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  people        Person[]
+  relationships Relationship[]
+}
+
+model Person {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @db.Uuid
+  firstName String
+  lastName  String
+  birthYear Int?
+  createdAt DateTime @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  // accountId is the tenant discriminator.
+  @@index([accountId])
+}
+
+model Relationship {
+  id           String           @id @default(uuid()) @db.Uuid
+  accountId    String           @db.Uuid
+  fromPersonId String           @db.Uuid
+  toPersonId   String           @db.Uuid
+  type         RelationshipType
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+}
+
+enum RelationshipType {
+  PARENT
+  SPOUSE
+  SIBLING
+}
