@@ -47,6 +47,28 @@ export function forAccount(accountId: string) {
 /** Tenant-scoped client type, for helpers that take one as an argument. */
 export type ScopedClient = ReturnType<typeof forAccount>;
 
+/**
+ * Asks Postgres what it actually resolved app.account_id to.
+ *
+ * Deliberately a read-back rather than an echo of the header: the header is
+ * what we asked for, this is what the policy will be evaluated against. When
+ * they disagree — a typo'd GUC name, a set_config outside the transaction —
+ * the symptom is an empty result set, and only this tells them apart.
+ *
+ * Note it can't go through forAccount(): the extension hooks model operations,
+ * and $queryRaw isn't one, so a raw query on the scoped client would run
+ * outside the transaction and see nothing.
+ */
+export async function resolveAccountId(accountId: string): Promise<string | null> {
+  const [, rows] = await client.$transaction([
+    client.$executeRaw`SELECT set_config('app.account_id', ${accountId}, true)`,
+    client.$queryRaw<
+      { account_id: string | null }[]
+    >`SELECT current_setting('app.account_id', true) AS account_id`,
+  ]);
+  return rows[0]?.account_id ?? null;
+}
+
 export function disconnect() {
   return client.$disconnect();
 }

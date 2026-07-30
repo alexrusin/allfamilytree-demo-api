@@ -89,6 +89,10 @@ Each branch is stacked on the previous and holds the **completed** state of that
 git checkout beat-1-enable-rls && npm run migrate
 ```
 
+`npm run hammer` (beat 2 on, server running) checks for cross-tenant contamination
+under concurrency. `npm test` (beat 4 on, seeded) runs the isolation suite.
+[`NOTES.md`](./NOTES.md) on beat 5 covers the tradeoffs.
+
 ## Stack
 
 Node 24 · TypeScript (strict, ESM) · Express 5 · Prisma 7 (`prisma-client` generator +
