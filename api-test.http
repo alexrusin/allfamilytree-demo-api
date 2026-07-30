@@ -168,3 +168,48 @@ x-account-id: {{accountA}}
 ###   npm run hammer
 ###
 ### -> PASS here. On beat-1 it reports 100 problems.
+
+### ---------------------------------------------------------------------------
+### BEAT 3 — forAccount(), and writes go through it too
+###
+### Responses are identical to beat 2 on purpose. The change is in the code:
+### src/db.ts no longer exports the client, so forAccount() is the only door.
+### Worth showing the diff on screen rather than the output.
+### ---------------------------------------------------------------------------
+
+### 3a. Reads, unchanged -> 4 Lindqvists.
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+### 3b. B creates a person -> 201.
+### The extension wraps writes in the scoped transaction as well, so the
+### policy's WITH CHECK has a context to compare the new row against.
+# @name created3
+POST {{baseUrl}}/people
+x-account-id: {{accountB}}
+Content-Type: application/json
+
+{
+  "firstName": "Ada",
+  "lastName": "Okonkwo",
+  "birthYear": 1999
+}
+
+@created3Id = {{created3.response.body.$.id}}
+
+### 3c. A reads B's new row -> 404
+GET {{baseUrl}}/people/{{created3Id}}
+x-account-id: {{accountA}}
+
+### 3d. A reads it through the unfiltered handler -> 404
+GET {{baseUrl}}/people/{{created3Id}}/unsafe
+x-account-id: {{accountA}}
+
+### 3e. A tries to delete it -> 404.
+### deleteMany matched 0 rows; the policy filters what a write can even see.
+DELETE {{baseUrl}}/people/{{created3Id}}
+x-account-id: {{accountA}}
+
+### 3f. B deletes its own -> 204. Still there for its owner until they say so.
+DELETE {{baseUrl}}/people/{{created3Id}}
+x-account-id: {{accountB}}
