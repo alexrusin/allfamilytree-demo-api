@@ -131,3 +131,40 @@ x-account-id: {{accountB}}
 ### Secure and useless. Beat 2 gives the database the tenant it is missing.
 GET {{baseUrl}}/people
 x-account-id: {{accountB}}
+
+### ---------------------------------------------------------------------------
+### BEAT 2 — set_config inside the transaction
+###
+### The data is back, and the leak stays shut. Make sure FORCE is on (1d).
+### ---------------------------------------------------------------------------
+
+### 2a. A -> 4 Lindqvists again. Same handler as 1e, which returned [].
+### The difference is one set_config before the query.
+# @name peopleA2
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+@personId2 = {{peopleA2.response.body.$[0].id}}
+
+### 2b. B -> 3 Okonkwos.
+GET {{baseUrl}}/people
+x-account-id: {{accountB}}
+
+### 2c. The unfiltered handler, unchanged since main -> 404.
+### Diff src/people.routes.ts against main: /people/:id/unsafe still has no
+### accountId anywhere in it. The policy is what closes it, not the code.
+GET {{baseUrl}}/people/{{personId2}}/unsafe
+x-account-id: {{accountB}}
+
+### 2d. ...and still 200 for the tenant that owns it.
+GET {{baseUrl}}/people/{{personId2}}/unsafe
+x-account-id: {{accountA}}
+
+### 2e. Concurrency is the part clicking Send cannot prove.
+### A context set on the connection instead of the transaction looks perfect
+### one request at a time and cross-contaminates under load. That needs the
+### script, with the server running:
+###
+###   npm run hammer
+###
+### -> PASS here. On beat-1 it reports 100 problems.
