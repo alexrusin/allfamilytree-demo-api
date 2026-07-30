@@ -78,3 +78,56 @@ Content-Type: application/json
 {
   "firstName": "NoLastName"
 }
+
+### ---------------------------------------------------------------------------
+### BEAT 1 — the policy exists.  `npm run migrate` first.
+###
+### The handlers did not change on this branch. Only the database did, so every
+### call above now answers differently.
+### ---------------------------------------------------------------------------
+
+### 1a. Before FORCE: the policy is defined and completely inert.
+###
+### Not an HTTP call — run this in psql to land on the "stopped after the first
+### migration" state, then send 1b and 1c:
+###
+###   docker exec -it aft-postgres \
+###     psql -U aft_app -d allfamilytree -c \
+###     'ALTER TABLE "Person" NO FORCE ROW LEVEL SECURITY;'
+###
+### aft_app owns "Person", and a table owner bypasses its own policies.
+
+### 1b. A's people, policy enabled but not forced -> still 4 Lindqvists.
+### Send this one before forcing: once RLS bites, the list goes empty and there
+### is no id left to grab. The calls below reuse this response.
+# @name peopleAUnforced
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+@beat1PersonId = {{peopleAUnforced.response.body.$[0].id}}
+
+### 1c. The leak, policy enabled but not forced -> still 200 Astrid.
+### Nothing has been fixed. This is the beat: `ENABLE` on its own buys nothing.
+GET {{baseUrl}}/people/{{beat1PersonId}}/unsafe
+x-account-id: {{accountB}}
+
+### 1d. Now apply the second migration's effect:
+###
+###   docker exec -it aft-postgres \
+###     psql -U aft_app -d allfamilytree -c \
+###     'ALTER TABLE "Person" FORCE ROW LEVEL SECURITY;'
+
+### 1e. A's people, forced -> 200 with []
+### Nothing sets app.account_id yet, current_setting returns NULL, and
+### `"accountId" = NULL` filters every row out. Fails closed.
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+### 1f. The leak, forced -> 404. Closed.
+GET {{baseUrl}}/people/{{beat1PersonId}}/unsafe
+x-account-id: {{accountB}}
+
+### 1g. ...but so is everything else. B is empty too.
+### Secure and useless. Beat 2 gives the database the tenant it is missing.
+GET {{baseUrl}}/people
+x-account-id: {{accountB}}
