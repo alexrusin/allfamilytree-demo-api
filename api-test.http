@@ -263,3 +263,47 @@ x-account-id: {{accountB}}
 ### 4f. Confirm you are back. Re-run 4a first — the reseed minted new ids.
 GET {{baseUrl}}/people/{{personId4}}/unsafe
 x-account-id: {{accountB}}
+
+### ---------------------------------------------------------------------------
+### BEAT 5 — watch the server log while sending these
+###
+### Every response below is a 200 with a body you cannot tell apart, or a 500.
+### The log line is the whole point, so keep the `npm run dev` terminal visible.
+### ---------------------------------------------------------------------------
+
+### 5a. A normal request. Log:
+###   GET /people  account=1111…  resolved=1111…  200  14ms
+### `resolved` is read back out of Postgres, not echoed from the header — it is
+### what the policy will actually be evaluated against.
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+### 5b. A real uuid that owns nothing -> 200 []
+###   GET /people  account=9999…  resolved=9999…  200  12ms
+GET {{baseUrl}}/people
+x-account-id: 99999999-9999-9999-9999-999999999999
+
+### 5c. No header at all -> 500
+###   GET /people  account=-  resolved=-  500  3ms
+###
+### 5b and 5c are the pair worth sitting on. "This tenant has no people" and
+### "nobody told the database who is asking" are different bugs with the same
+### empty body. The `resolved` field is what tells them apart.
+GET {{baseUrl}}/people
+
+### 5d. A malformed id -> 500.
+###   GET /people  account=not-a-uuid  resolved=not-a-uuid  500  38ms
+###
+### Note resolved is NOT null: set_config took the string happily, because the
+### GUC is text. It fails later, on the ::uuid cast in the policy. Worth calling
+### out — the context being set is not the same as it being usable.
+GET {{baseUrl}}/people
+x-account-id: not-a-uuid
+
+### 5e. Back to normal, to end on a clean log line.
+GET {{baseUrl}}/people
+x-account-id: {{accountB}}
+
+### See NOTES.md for the tradeoffs: per-row policy cost, bypass roles for jobs
+### and migrations, and why a missing context looks exactly like no data.
+
