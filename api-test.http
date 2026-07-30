@@ -1,0 +1,80 @@
+# allfamilytree-rls-demo — REST Client scratchpad
+#
+# VS Code extension: humao.rest-client. Click "Send Request" above any call.
+#
+# Requests marked `# @name x` are referenced by later ones, so run those first —
+# the ids below come out of their responses rather than being hardcoded.
+#
+# Setup:  docker compose up -d && npm run migrate && npm run seed && npm run dev
+
+@baseUrl = http://localhost:3000
+@accountA = 11111111-1111-1111-1111-111111111111
+@accountB = 22222222-2222-2222-2222-222222222222
+
+### health — is the server up?
+GET {{baseUrl}}/health
+
+### ---------------------------------------------------------------------------
+### MAIN — isolation by hand-written `where: { accountId }`
+### ---------------------------------------------------------------------------
+
+### A's people -> 4 Lindqvists.  RUN THIS FIRST, the calls below use its ids.
+# @name peopleA
+GET {{baseUrl}}/people
+x-account-id: {{accountA}}
+
+@lindqvistId = {{peopleA.response.body.$[0].id}}
+
+### B's people -> 3 Okonkwos. Distinct surnames, so a leak is obvious on screen.
+GET {{baseUrl}}/people
+x-account-id: {{accountB}}
+
+### A reads its own row -> 200 Astrid Lindqvist
+GET {{baseUrl}}/people/{{lindqvistId}}
+x-account-id: {{accountA}}
+
+### B asks for A's row -> 404. This handler remembered its filter.
+GET {{baseUrl}}/people/{{lindqvistId}}
+x-account-id: {{accountB}}
+
+### >>> THE LEAK <<<
+### Same id, same caller, one handler that forgot `where: { accountId }`.
+### -> 200 Astrid Lindqvist, handed straight to the wrong tenant.
+### This is the cold open. Everything that follows is about closing it.
+GET {{baseUrl}}/people/{{lindqvistId}}/unsafe
+x-account-id: {{accountB}}
+
+### ---------------------------------------------------------------------------
+### Writes
+### ---------------------------------------------------------------------------
+
+### B creates a person -> 201
+# @name createdByB
+POST {{baseUrl}}/people
+x-account-id: {{accountB}}
+Content-Type: application/json
+
+{
+  "firstName": "Ada",
+  "lastName": "Okonkwo",
+  "birthYear": 1999
+}
+
+@newPersonId = {{createdByB.response.body.$.id}}
+
+### A tries to delete B's new person -> 404
+DELETE {{baseUrl}}/people/{{newPersonId}}
+x-account-id: {{accountA}}
+
+### B deletes its own -> 204
+DELETE {{baseUrl}}/people/{{newPersonId}}
+x-account-id: {{accountB}}
+
+### missing lastName -> 400
+POST {{baseUrl}}/people
+x-account-id: {{accountA}}
+Content-Type: application/json
+
+{
+  "firstName": "NoLastName"
+}
