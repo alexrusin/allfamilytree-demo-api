@@ -39,6 +39,13 @@ npm run migrate && npm run seed
 
 ## Try it
 
+Open [`api-test.http`](./api-test.http) and click "Send Request" — it carries the calls for
+every beat, annotated with the response each one should give. Needs the
+[REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) extension
+(`humao.rest-client`). Each branch adds its own section to that file.
+
+Or with curl:
+
 ```bash
 A=11111111-1111-1111-1111-111111111111
 B=22222222-2222-2222-2222-222222222222
