@@ -26,7 +26,7 @@ peopleRouter.get("/people/:id", async (req, res) => {
   res.json(person);
 });
 
-// INTENTIONAL LEAK — this is the bug the video opens on.
+// INTENTIONAL LEAK.
 // Same lookup, no accountId filter: any caller can read any tenant's row
 // just by knowing an id. Do not "fix" this; it is the demo's cold open.
 peopleRouter.get("/people/:id/unsafe", async (req, res) => {
@@ -41,7 +41,9 @@ peopleRouter.post("/people", async (req, res) => {
   const accountId = accountIdFrom(req);
   const { firstName, lastName, birthYear } = req.body ?? {};
   if (!firstName || !lastName) {
-    return res.status(400).json({ error: "firstName and lastName are required" });
+    return res
+      .status(400)
+      .json({ error: "firstName and lastName are required" });
   }
   const person = await prisma.person.create({
     data: { accountId, firstName, lastName, birthYear: birthYear ?? null },
