@@ -1,4 +1,4 @@
-import { prisma } from "../src/db.js";
+import { forAccount, disconnect } from "../src/db.js";
 
 // Two accounts, load-bearing for the isolation demo.
 // Surnames are deliberately distinct per tenant: if a Okonkwo ever shows up in
@@ -6,12 +6,18 @@ import { prisma } from "../src/db.js";
 const ACCOUNT_A = "11111111-1111-1111-1111-111111111111";
 const ACCOUNT_B = "22222222-2222-2222-2222-222222222222";
 
-async function main() {
-  await prisma.relationship.deleteMany();
-  await prisma.person.deleteMany();
-  await prisma.account.deleteMany();
+// The seed is a "job", and jobs are subject to forced RLS exactly like requests
+// are. It gets its tenant context the same way the API does — via forAccount().
+const a = forAccount(ACCOUNT_A);
+const b = forAccount(ACCOUNT_B);
 
-  await prisma.account.create({
+async function main() {
+  await a.relationship.deleteMany();
+  await a.person.deleteMany();
+  await b.person.deleteMany();
+  await a.account.deleteMany(); // Account has no policy; this clears both.
+
+  await a.account.create({
     data: {
       id: ACCOUNT_A,
       email: "alice@lindqvist.example",
@@ -26,7 +32,7 @@ async function main() {
     },
   });
 
-  await prisma.account.create({
+  await b.account.create({
     data: {
       id: ACCOUNT_B,
       email: "ben@okonkwo.example",
@@ -41,28 +47,18 @@ async function main() {
   });
 
   // A couple of relationships, so the third model isn't dead weight.
-  const [astrid, bo, elsa] = await prisma.person.findMany({
-    where: { accountId: ACCOUNT_A },
-    orderBy: { firstName: "asc" },
-  });
-  await prisma.relationship.createMany({
+  const [astrid, bo, elsa] = await a.person.findMany({ orderBy: { firstName: "asc" } });
+  await a.relationship.createMany({
     data: [
       { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: bo!.id, type: "SPOUSE" },
       { accountId: ACCOUNT_A, fromPersonId: astrid!.id, toPersonId: elsa!.id, type: "PARENT" },
     ],
   });
 
-  const counts = await prisma.person.groupBy({
-    by: ["accountId"],
-    _count: { _all: true },
-  });
   console.log("Seeded:");
-  for (const c of counts) {
-    console.log(`  account ${c.accountId} -> ${c._count._all} people`);
-  }
-  console.log(`\nAccount A: ${ACCOUNT_A} (Lindqvist)`);
-  console.log(`Account B: ${ACCOUNT_B} (Okonkwo)`);
+  console.log(`  Account A: ${ACCOUNT_A} (Lindqvist) -> ${await a.person.count()} people`);
+  console.log(`  Account B: ${ACCOUNT_B} (Okonkwo)   -> ${await b.person.count()} people`);
 }
 
 await main();
-await prisma.$disconnect();
+await disconnect();

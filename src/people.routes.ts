@@ -1,38 +1,32 @@
 import { Router } from "express";
-import { prisma } from "./db.js";
+import { forAccount } from "./db.js";
 import { accountIdFrom } from "./account.js";
 
 export const peopleRouter = Router();
 
-// Every handler below repeats `where: { accountId }` by hand.
-// This is deliberately the fragile pattern the video replaces with RLS:
-// isolation holds only as long as every developer remembers every filter.
+// No `where: { accountId }`, and no withAccount() wrapper either — just
+// ordinary Prisma calls. The tenant is bound once, at forAccount(), and the
+// extension carries it into every query.
 
 peopleRouter.get("/people", async (req, res) => {
-  const accountId = accountIdFrom(req);
-  const people = await prisma.person.findMany({
-    where: { accountId },
-    orderBy: { lastName: "asc" },
-  });
+  const db = forAccount(accountIdFrom(req));
+  const people = await db.person.findMany({ orderBy: { lastName: "asc" } });
   res.json(people);
 });
 
 peopleRouter.get("/people/:id", async (req, res) => {
-  const accountId = accountIdFrom(req);
-  const person = await prisma.person.findFirst({
-    where: { id: req.params.id, accountId },
-  });
+  const db = forAccount(accountIdFrom(req));
+  const person = await db.person.findUnique({ where: { id: req.params.id } });
   if (!person) return res.status(404).json({ error: "Not found" });
   res.json(person);
 });
 
-// INTENTIONAL LEAK.
-// Same lookup, no accountId filter: any caller can read any tenant's row
-// just by knowing an id. Do not "fix" this; it is the demo's cold open.
+// Still the same unfiltered lookup from the baseline, still not a leak.
+// There is now no way to write this handler wrongly: forAccount() is the only
+// exported entry point, so an unscoped query isn't available to reach for.
 peopleRouter.get("/people/:id/unsafe", async (req, res) => {
-  const person = await prisma.person.findUnique({
-    where: { id: req.params.id },
-  });
+  const db = forAccount(accountIdFrom(req));
+  const person = await db.person.findUnique({ where: { id: req.params.id } });
   if (!person) return res.status(404).json({ error: "Not found" });
   res.json(person);
 });
@@ -45,17 +39,15 @@ peopleRouter.post("/people", async (req, res) => {
       .status(400)
       .json({ error: "firstName and lastName are required" });
   }
-  const person = await prisma.person.create({
+  const person = await forAccount(accountId).person.create({
     data: { accountId, firstName, lastName, birthYear: birthYear ?? null },
   });
   res.status(201).json(person);
 });
 
 peopleRouter.delete("/people/:id", async (req, res) => {
-  const accountId = accountIdFrom(req);
-  const { count } = await prisma.person.deleteMany({
-    where: { id: req.params.id, accountId },
-  });
+  const db = forAccount(accountIdFrom(req));
+  const { count } = await db.person.deleteMany({ where: { id: req.params.id } });
   if (count === 0) return res.status(404).json({ error: "Not found" });
   res.status(204).end();
 });
