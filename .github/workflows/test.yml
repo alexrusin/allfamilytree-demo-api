@@ -1,0 +1,26 @@
+name: test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # No services: block and no DATABASE_URL anywhere in this file.
+      # tests/globalSetup.ts starts Postgres through Testcontainers, using the
+      # Docker daemon the runner already provides, and hands the connection
+      # string to the suite. CI needs no database of its own to configure —
+      # and cannot drift from what runs on a laptop.
+      - run: npm test

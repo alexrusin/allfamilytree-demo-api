@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { forAccount, disconnect } from "../src/db.js";
@@ -13,11 +13,15 @@ const asB = forAccount(ACCOUNT_B);
 // A real row belonging to A, captured before the assertions so the wrong-tenant
 // lookups below use an id that genuinely exists. "Returns null" only proves
 // something if the row is really there.
+//
+// Per test, not once: tests/setup.ts truncates and re-seeds before each test,
+// so Astrid gets a new id every time. An id captured in beforeAll would point
+// at a row that no longer exists.
 let lindqvistId: string;
 
-beforeAll(async () => {
+beforeEach(async () => {
   const astrid = await asA.person.findFirst({ where: { firstName: "Astrid" } });
-  if (!astrid) throw new Error("Run `npm run seed` before the tests.");
+  if (!astrid) throw new Error("The seed did not run — see tests/setup.ts.");
   lindqvistId = astrid.id;
 });
 
